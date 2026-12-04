@@ -23,6 +23,8 @@ window.MASignalen = function (h) {
   ];
   var S = { fase: "start", data: null, info: null, status: {}, instel: {}, soort: "", vt: "", toon: "open", meer: {}, openId: null, concept: {}, fout: "" };
   var db = null, stops = [], testModus = false;
+  var VANAF = "2026-01-01";   // oudere signalen niet tonen (instelbaar)
+  function vanaf() { return /^\d{4}-\d\d-\d\d$/.test(S.instel.vanaf || "") ? S.instel.vanaf : VANAF; }
 
   function begin() {
     if (S.fase !== "start") return;
@@ -73,7 +75,7 @@ window.MASignalen = function (h) {
     var uit = [];
     S.data.kandidaten.forEach(function (c) {
       var k = S.data.klanten[c.k], n = dagenSinds(c.datum);
-      if (!k || !isSignaal(c, k, n)) return;
+      if (!k || c.datum < vanaf() || !isSignaal(c, k, n)) return;
       var st = S.status[c.id], stand = st ? st.status : "nieuw", opnieuw = false;
       if (stand === "afgehandeld" && st.stempel !== c.stempel) { stand = "nieuw"; opnieuw = true; }
       var basis = Math.max(k.o12, c.waarde || 0, c.bedrag || 0, c.t === "stil" ? k.oVorig : 0);
@@ -96,6 +98,29 @@ window.MASignalen = function (h) {
       .catch(function () { h.toast("Opslaan lukte niet. Probeer het opnieuw."); });
   }
   function vandaag() { return h.iso(Date.now()); }
+
+  // Alle afgehandelde en aangesproken signalen weer op Nieuw; opmerkingen blijven staan.
+  function teResetten() { return Object.keys(S.status).filter(function (id) { return S.status[id].status !== "nieuw"; }); }
+  function resetAlles() {
+    if (!S.resetZeker) { S.resetZeker = true; clearTimeout(S.resetTimer); S.resetTimer = setTimeout(function () { S.resetZeker = false; h.render(); }, 5000); h.render(); return; }
+    S.resetZeker = false; clearTimeout(S.resetTimer);
+    var ids = teResetten();
+    var klaar = ids.map(function (id) {
+      var oud = S.status[id];
+      var doc = { status: "nieuw", opmerking: oud.opmerking || "", aangesprokenOp: "", aangesprokenWie: "", stempel: oud.stempel || "", door: h.ik() || "", bijgewerkt: Date.now() };
+      if (testModus) { S.status[id] = doc; return Promise.resolve(); }
+      return db.doc("signaalStatus/" + id).set(doc);
+    });
+    Promise.all(klaar).then(function () { h.toast(ids.length + (ids.length === 1 ? " signaal staat" : " signalen staan") + " weer op Nieuw."); h.render(); })
+      .catch(function () { h.toast("Resetten lukte niet helemaal. Probeer het opnieuw."); });
+    h.render();
+  }
+  function resetKaart() {
+    var n = teResetten().length;
+    return kaart([el("h2", { text: "Nieuwe ronde" }),
+      el("p", { class: "muted small", text: n ? n + " signalen staan op Aangesproken of Afgehandeld. Resetten zet ze voor jullie allebei weer op Nieuw; opmerkingen blijven bewaard." : "Er is niets om te resetten: alle signalen staan op Nieuw." }),
+      el("div", { class: "bar" }, [el("button", { type: "button", class: "btn sm danger" + (S.resetZeker ? " sure" : ""), disabled: !n, text: S.resetZeker ? "Zeker? Alles resetten" : "Alles resetten", onclick: resetAlles })])]);
+  }
 
   /* ---------- schermen ---------- */
   function kaart(kinderen, klasse) { return el("div", { class: "card " + (klasse || "") }, kinderen); }
@@ -174,11 +199,13 @@ window.MASignalen = function (h) {
       var inp = el("input", { type: "text", inputmode: "decimal", id: "sg-i-" + r[0], value: String(waarde(r[0])).replace(".", ",") });
       return el("div", { class: "field" }, [el("label", { for: "sg-i-" + r[0], text: r[1] }), inp]);
     });
+    var van = el("input", { type: "date", id: "sg-i-vanaf", value: vanaf() });
+    velden.unshift(el("div", { class: "field" }, [el("label", { for: "sg-i-vanaf", text: "Alleen signalen vanaf" }), van]));
     var d = el("details", { id: "sg-instel", ontoggle: function () { S.instelOpen = this.open; } }, [
       el("summary", { text: "Termijnen instellen" }),
       el("div", { class: "formgrid" }, velden),
       el("div", { class: "bar" }, [el("button", { type: "button", class: "btn pri sm", text: "Termijnen opslaan", onclick: function () {
-        var doc = {};
+        var doc = { vanaf: van.value || VANAF };
         INSTEL.forEach(function (r) { var v = Number(document.getElementById("sg-i-" + r[0]).value.replace(",", ".")); doc[r[0]] = isFinite(v) ? Math.max(r[3], v) : r[2]; });
         S.instelOpen = false;
         if (testModus) { S.instel = doc; h.render(); return; }
@@ -199,7 +226,7 @@ window.MASignalen = function (h) {
     var alle = lijst(), open = alle.filter(function (x) { return x.stand !== "afgehandeld"; });
     main.appendChild(el("div", { class: "head" }, [
       el("h1", { text: "Signalen" }),
-      el("p", { class: "muted", text: "KING-export van " + String(S.info.export || "").replace("T", " ").slice(0, 16) + ". Herkenning in notities is op woorden: controleer de tekst voordat je iemand aanspreekt." })
+      el("p", { class: "muted", text: "Signalen vanaf " + dat(vanaf()) + ". KING-export van " + String(S.info.export || "").replace("T", " ").slice(0, 16) + ". Herkenning in notities is op woorden: controleer de tekst voordat je iemand aanspreekt." })
     ]));
     main.appendChild(samenvatting(open));
     var vts = []; alle.forEach(function (x) { if (vts.indexOf(x.vt) < 0) vts.push(x.vt); }); vts.sort();
@@ -224,6 +251,7 @@ window.MASignalen = function (h) {
       if (g.length > max) k.push(el("div", { class: "bar" }, [el("button", { type: "button", class: "btn sm", text: "Meer tonen (" + (g.length - max) + " over)", onclick: function () { S.meer[v] = max + 25; h.render(); } })]));
       main.appendChild(kaart(k));
     });
+    main.appendChild(resetKaart());
     main.appendChild(instellingen());
   }
 
