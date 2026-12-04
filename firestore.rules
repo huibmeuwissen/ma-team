@@ -5,7 +5,8 @@ service cloud.firestore {
   match /databases/{database}/documents {
     match /teams/{team}/info/{doc} {
       allow get: if request.auth != null;
-      allow create: if request.auth != null && doc == 'team' && team.size() >= 6 && team.size() <= 64;
+      // Nieuwe teams kunnen niet meer vanuit de app: anders kan een buitenstaander een team starten en krijgt die de KING-gegevens.
+      allow create: if false;
     }
     match /teams/{team}/{col}/{doc} {
       allow read, update, delete: if request.auth != null && (col == 'taken' || col == 'contacten')
@@ -24,6 +25,20 @@ service cloud.firestore {
     match /teams/{team}/king/{doc} {
       // KING-klantgegevens (geen omzet/marges); alleen lezen voor teamleden, schrijven doet alleen de functie kingSync
       allow read: if request.auth != null && exists(/databases/$(database)/documents/teams/$(team)/info/team);
+    }
+    // Signalenlijst buitendienst. Toegang is dezelfde als voor de rest van het team (teamcode); de app toont het
+    // tabblad alleen bij de namen Huib en Renate. Bewuste keuze van Huib (04-12-2026).
+    match /teams/{team}/signalen/{doc} {
+      allow get: if request.auth != null && exists(/databases/$(database)/documents/teams/$(team)/info/team);   // schrijven doet alleen de functie signalen
+    }
+    match /teams/{team}/signaalStatus/{id} {
+      allow read: if request.auth != null && exists(/databases/$(database)/documents/teams/$(team)/info/team);
+      allow create, update: if request.auth != null && exists(/databases/$(database)/documents/teams/$(team)/info/team)
+        && request.resource.data.keys().hasOnly(['status', 'opmerking', 'aangesprokenOp', 'aangesprokenWie', 'stempel', 'door', 'bijgewerkt'])
+        && request.resource.data.status in ['nieuw', 'aangesproken', 'afgehandeld'];
+    }
+    match /teams/{team}/signaalInstellingen/{doc} {
+      allow read, write: if request.auth != null && exists(/databases/$(database)/documents/teams/$(team)/info/team);
     }
     match /teams/{team}/scores/{s} {
       // Spel (memory, sudoku): ranglijst van het team

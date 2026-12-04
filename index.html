@@ -16,6 +16,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js"></script>
+<script src="signalen-app.js"></script>
 <script>if ("serviceWorker" in navigator) addEventListener("load", function () { navigator.serviceWorker.register("sw.js").catch(function () {}); });</script>
 </head>
 <body>
@@ -421,13 +422,16 @@ td.wrap { min-width: 220px; max-width: 460px; overflow-wrap: anywhere; }
   }
 
   /* ================= navigatie ================= */
-  var ROUTES = [["overzicht", "Overzicht"], ["taken", "Taken"], ["klanten", "Klanten"], ["orders", "Orders"], ["bellijsten", "Bellijsten"], ["contacten", "Contacten"], ["spel", "Spel"]];
+  var ROUTES = [["overzicht", "Overzicht"], ["taken", "Taken"], ["klanten", "Klanten"], ["orders", "Orders"], ["bellijsten", "Bellijsten"], ["contacten", "Contacten"], ["signalen", "Signalen"], ["spel", "Spel"]];
+  var SIGNAALNAMEN = ["Huib", "Renate"];   // bij welke namen het tabblad staat
+  var signalen = null;
+  function signaalTab() { return !!ik && SIGNAALNAMEN.indexOf(ik) >= 0 && !!window.MASignalen; }
   function route() { var h = (location.hash || "").slice(1); return ROUTES.some(function (r) { return r[0] === h; }) ? h : "overzicht"; }
   function renderNav(now) {
     var nav = $("nav"); nav.textContent = "";
     var nDue = mijnDue(now).length;
     ROUTES.forEach(function (r) {
-      if ((!D && r[0] === "klanten") || (!heeftKansen() && r[0] === "bellijsten") || (r[0] === "orders" && !(isKing() && D.orders && D.orders.length))) return;
+      if ((!D && r[0] === "klanten") || (!heeftKansen() && r[0] === "bellijsten") || (r[0] === "orders" && !(isKing() && D.orders && D.orders.length)) || (r[0] === "signalen" && !signaalTab())) return;
       nav.appendChild(el("a", { href: "#" + r[0], class: route() === r[0] ? "on" : "" }, [r[1], r[0] === "taken" && nDue ? el("span", { class: "npill", text: String(nDue) }) : null]));
     });
     var me = $("me"); me.textContent = ""; me.hidden = !ik;
@@ -514,10 +518,11 @@ td.wrap { min-width: 220px; max-width: 460px; overflow-wrap: anywhere; }
   /* ================= orders (uit KING) ================= */
   function eur2(v) { return v == null || isNaN(v) ? "–" : "€ " + Number(v).toLocaleString("nl-NL", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
   function aantalTxt(v) { return v == null ? "" : Number(v).toLocaleString("nl-NL", { maximumFractionDigits: 2 }); }
+  var orderOpen = {};   // welke orders zijn uitgeklapt
   function viewOrders(main) {
     var ords = D.orders || [];
     main.appendChild(el("div", { class: "head" }, [el("h1", { text: "Orders" }),
-      el("p", { text: "De 10 nieuwste orders uit KING (orders die nog niet volledig zijn afgehandeld), zonder Tuinartikelen.nu, met artikelen en orderbedrag excl. btw. Export van " + (D.meta.export ? datTijd(new Date(D.meta.export).getTime()) : "onbekend") + "." })]));
+      el("p", { text: "De 10 nieuwste orders uit KING (orders die nog niet volledig zijn afgehandeld), zonder Tuinartikelen.nu, met orderbedrag excl. btw; klap een order uit voor de artikelen. Export van " + (D.meta.export ? datTijd(new Date(D.meta.export).getTime()) : "onbekend") + "." })]));
     ords.forEach(function (o) {
       var gemaakt = o[6] ? datTijd(new Date(o[6].replace(" ", "T")).getTime()) : (o[1] ? dat(o[1]) : "");
       var regels = o[8] || [];
@@ -531,8 +536,12 @@ td.wrap { min-width: 220px; max-width: 460px; overflow-wrap: anywhere; }
           ul.appendChild(el("li", {}, [el("div", { class: "body" }, [el("span", { text: (aantalTxt(r[2]) ? aantalTxt(r[2]) + " × " : "") + (r[1] || r[0] || "Regel") }), r[0] ? el("span", { class: "meta", text: "artikel " + r[0] }) : null]),
             el("span", { class: "num", text: eur2(r[3]) })]));
         });
-        kaart.appendChild(ul);
-        kaart.appendChild(el("p", { class: "muted small", text: "Bedragen excl. btw." }));
+        var vak = el("details", { ontoggle: function () { orderOpen[o[0]] = this.open; } }, [
+          el("summary", { text: "Artikelen (" + regels.length + ")", style: "cursor:pointer" }),
+          ul, el("p", { class: "muted small", text: "Bedragen excl. btw." })
+        ]);
+        vak.open = !!orderOpen[o[0]];
+        kaart.appendChild(vak);
       } else kaart.appendChild(el("p", { class: "empty", text: "Geen orderregels in de export." }));
       main.appendChild(kaart);
     });
@@ -1396,13 +1405,14 @@ td.wrap { min-width: 220px; max-width: 460px; overflow-wrap: anywhere; }
     if (fbModus && !teamCode) { viewTeamcode(main); return; }
     if (!ik) { viewLogin(main); return; }
     var r = route();
-    if ((!D && r === "klanten") || (!heeftKansen() && r === "bellijsten") || (r === "orders" && !(isKing() && D.orders && D.orders.length))) r = "overzicht";
+    if ((!D && r === "klanten") || (!heeftKansen() && r === "bellijsten") || (r === "orders" && !(isKing() && D.orders && D.orders.length)) || (r === "signalen" && !signaalTab())) r = "overzicht";
     if (r === "orders") viewOrders(main);
     else if (r === "taken") viewTaken(main, now);
     else if (r === "klanten") viewKlanten(main);
     else if (r === "bellijsten") viewBellijsten(main);
     else if (r === "contacten") viewContacten(main);
     else if (r === "spel") viewSpel(main);
+    else if (r === "signalen") { signalen = signalen || window.MASignalen({ el: el, dat: dat, eur: eur, iso: iso, toast: toast, render: render, db: function () { return fbModus && teamCode ? teamDb(teamCode) : null; }, ik: function () { return ik; } }); signalen.view(main); }
     else viewOverzicht(main, now);
     window.scrollTo(0, y);
     if (foc && $(foc)) { var f = $(foc); f.focus(); try { if (sel != null) f.setSelectionRange(sel, sel); } catch (e) {} }
@@ -1500,6 +1510,7 @@ td.wrap { min-width: 220px; max-width: 460px; overflow-wrap: anywhere; }
     return { collection: function (c) { return fdb.collection(base + c); }, doc: function (p) { return fdb.doc(base + p); } };
   }
   var subs = [];
+  function stopSignalen() { if (signalen) signalen.stop(); signalen = null; }
   function verbindTeam(code, nieuw) {
     return fbKlaar.then(function () {
       var tdb = teamDb(code);
@@ -1512,6 +1523,7 @@ td.wrap { min-width: 220px; max-width: 460px; overflow-wrap: anywhere; }
         if (!ok) return false;
         teamCode = code; viewTeamcode.waarde = ""; try { localStorage.setItem(LS_CODE, code); } catch (e) {}
         subs.forEach(function (u) { try { u(); } catch (e) {} });
+        stopSignalen();
         taken = []; contacten = []; loadedT = loadedC = false; alleenLezen = false; laadNoot = "";
         store = dbStore(tdb);
         subs = [store.sub("taken", onTaken, dbFout), store.sub("contacten", onContacten, dbFout)];
@@ -1543,7 +1555,7 @@ td.wrap { min-width: 220px; max-width: 460px; overflow-wrap: anywhere; }
     subs.push(function () { stop(); kingVersie = null; });
   }
   function teamUit() {
-    subs.forEach(function (u) { try { u(); } catch (e) {} }); subs = [];
+    subs.forEach(function (u) { try { u(); } catch (e) {} }); subs = []; stopSignalen();
     D = null; KL = {}; KING = {}; WHY = {}; try { localStorage.removeItem(LS_KING); } catch (e) {}
     teamCode = null; store = null; taken = []; contacten = []; loadedT = loadedC = false;
     try { localStorage.removeItem(LS_CODE); } catch (e) {}
@@ -1554,21 +1566,17 @@ td.wrap { min-width: 220px; max-width: 460px; overflow-wrap: anywhere; }
       oninput: function () { viewTeamcode.waarde = this.value; } });
     var err = el("p", { class: "err", hidden: true });
     var btn = el("button", { type: "button", class: "btn pri", text: "Verder" });
-    var nieuwBox = el("div", { hidden: true }, [
-      el("p", { text: "Er is nog geen team met deze code. Klopt de code? Dan start je hiermee een nieuw team; de anderen gebruiken daarna dezelfde code." }),
-      el("div", { class: "bar" }, [el("button", { type: "button", class: "btn pri", text: "Nieuw team starten", onclick: function () { probeer(true); } }),
-        el("button", { type: "button", class: "btn", text: "Code opnieuw invullen", onclick: function () { nieuwBox.hidden = true; inp.value = ""; inp.focus(); } })])
-    ]);
-    function probeer(nieuw) {
-      err.hidden = true;
+    var nieuwBox = el("p", { class: "err", hidden: true, text: "Deze teamcode klopt niet. Controleer hem en probeer het opnieuw." });
+    function probeer() {
+      err.hidden = true; nieuwBox.hidden = true;
       var c = normCode(inp.value);
       if (c.length < 6) { err.textContent = "De teamcode heeft minstens 6 letters of cijfers."; err.hidden = false; return; }
       btn.disabled = true;
-      verbindTeam(c, nieuw).then(function (ok) { btn.disabled = false; if (!ok) nieuwBox.hidden = false; },
+      verbindTeam(c, false).then(function (ok) { btn.disabled = false; if (!ok) nieuwBox.hidden = false; },
         function () { btn.disabled = false; err.textContent = "Geen verbinding. Controleer je internet en probeer het opnieuw."; err.hidden = false; });
     }
-    btn.addEventListener("click", function () { probeer(false); });
-    inp.addEventListener("keydown", function (e) { if (e.key === "Enter") probeer(false); });
+    btn.addEventListener("click", probeer);
+    inp.addEventListener("keydown", function (e) { if (e.key === "Enter") probeer(); });
     main.appendChild(el("div", { class: "card login" }, [
       el("h1", { text: "Teamcode" }),
       el("p", { class: "muted", text: "Vul de teamcode in die je van Huib of Renate hebt gekregen. Je hoeft dit maar één keer te doen op dit apparaat." }),
