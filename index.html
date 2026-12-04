@@ -84,7 +84,7 @@ a { color: var(--brand); }
 .top { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 20; background: var(--top-bg); color: var(--top-ink); box-shadow: 0 1px 0 rgba(0,0,0,.2); }
 .top .in { display: flex; align-items: stretch; flex-wrap: wrap; gap: 0 20px; max-width: 1400px; margin: 0 auto;
   padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
-.brandname { display: flex; align-items: center; gap: 10px; font-weight: 650; font-size: 1.02rem; min-height: 54px; white-space: nowrap; }
+.brandname { display: flex; align-items: center; gap: 10px; font-weight: 650; font-size: 1.02rem; min-height: 54px; white-space: nowrap; color: inherit; text-decoration: none; }
 .brandname .logo { height: 26px; width: auto; display: block; }
 .brandname .ma { font-size: 1.45rem; font-weight: 800; font-style: italic; letter-spacing: -.04em; color: #8fdcab; line-height: 1; }
 .brandname span.t { font-weight: 400; color: var(--top-muted); font-size: .78rem; padding: 2px 8px; border: 1px solid rgba(255,255,255,.18); border-radius: 10px; }
@@ -251,7 +251,7 @@ td.wrap { min-width: 220px; max-width: 460px; overflow-wrap: anywhere; }
 
 <header class="top">
   <div class="in">
-    <div class="brandname"><img class="logo" src="img/logo-wit.png" alt="Meuwissen Agro" width="140" height="26"> <span class="t">team</span></div>
+    <a class="brandname" id="logo" href="#overzicht" title="Naar het overzicht"><img class="logo" src="img/logo-wit.png" alt="Meuwissen Agro, naar het overzicht" width="140" height="26"> <span class="t">team</span></a>
     <nav aria-label="Onderdelen" id="nav"></nav>
     <div class="me" id="me" hidden></div>
   </div>
@@ -775,7 +775,7 @@ td.wrap { min-width: 220px; max-width: 460px; overflow-wrap: anywhere; }
     var tc = el("div", { class: "card" }, [el("h2", { text: "Taken" })]);
     tc.appendChild(kt.length ? takenLijst(kt, now, false) : el("p", { class: "empty", text: "Geen taken voor deze klant." }));
     dr.appendChild(tc);
-    var hist = contacten.filter(function (c) { return c.klantN === n; }).map(function (c) { return { tijd: c.tijd, datum: c.datum, soort: c.soort, wie: c.wie, tekst: c.tekst, nieuw: true }; })
+    var hist = contacten.filter(function (c) { return c.klantN === n; }).map(function (c) { return { id: c.id, tijd: c.tijd, datum: c.datum, soort: c.soort, wie: c.wie, tekst: c.tekst, nieuw: true }; })
       .concat((KING[n] || []).map(function (c) { return { tijd: new Date(c[1] + "T12:00:00").getTime(), datum: c[1], soort: c[2], wie: kingNaam(c[3]), tekst: c[4], nieuw: false }; }))
       .sort(function (a, b) { return b.tijd - a.tijd; });
     var hc = el("div", { class: "card" }, [el("h2", { text: "Contacthistorie" })]);
@@ -785,7 +785,7 @@ td.wrap { min-width: 220px; max-width: 460px; overflow-wrap: anywhere; }
       hist.slice(0, 40).forEach(function (h) {
         ul.appendChild(el("li", {}, [el("div", { class: "body" }, [
           el("span", {}, [el("b", { text: h.soort }), " · " + h.wie + " · " + (h.nieuw ? datTijd(h.tijd) : dat(h.datum)) + " ", h.nieuw ? el("span", { class: "pill klaar", text: "dashboard" }) : el("span", { class: "pill grey", text: "KING" })]),
-          h.tekst ? el("span", { class: "tekst small", text: h.tekst }) : null])]));
+          h.tekst ? el("span", { class: "tekst small", text: h.tekst }) : null]), h.nieuw ? wisKnop(h) : null]));
       });
       hc.appendChild(ul);
       if (hist.length > 40) hc.appendChild(el("p", { class: "muted small", text: "De " + (hist.length - 40) + " oudste contacten staan niet in deze lijst." }));
@@ -849,13 +849,23 @@ td.wrap { min-width: 220px; max-width: 460px; overflow-wrap: anywhere; }
   }
 
   /* ================= contacten ================= */
+  // Alleen je eigen registraties in dit dashboard kun je verwijderen (historie uit KING niet).
+  function wisKnop(c) {
+    if (alleenLezen || !ik || c.wie !== ik || !c.id) return null;
+    var zeker = sure === c.id;
+    return el("div", { class: "acts" }, [el("button", { type: "button", class: "btn sm danger" + (zeker ? " sure" : ""), text: zeker ? "Zeker?" : "Verwijderen", onclick: function () { wisContact(c.id); } })]);
+  }
+  function wisContact(id) {
+    if (sure !== id) { sure = id; clearTimeout(sureTimer); sureTimer = setTimeout(function () { sure = null; render(); }, 4000); render(); return; }
+    sure = null; eenmaal(id, function () { return store.del("contacten", id).then(function () { toast("Contactregistratie verwijderd."); }, fout); });
+  }
   function contactLijst(rows) {
     var ul = el("ul", { class: "list" });
     rows.forEach(function (c) {
       ul.appendChild(el("li", {}, [el("div", { class: "body" }, [
         el("span", {}, [c.klantN ? el("button", { type: "button", class: "klantlink", text: c.klantNaam || klantNaam(c.klantN) || String(c.klantN), onclick: function () { openKlant(c.klantN); } }) : el("b", { text: c.klantNaam || "Zonder klant" })]),
         el("span", { class: "meta", text: c.soort + " · " + c.wie + " · " + geleden(c.tijd) }),
-        c.tekst ? el("span", { class: "tekst small", text: c.tekst }) : null])]));
+        c.tekst ? el("span", { class: "tekst small", text: c.tekst }) : null]), wisKnop(c)]));
     });
     return ul;
   }
@@ -1420,6 +1430,7 @@ td.wrap { min-width: 220px; max-width: 460px; overflow-wrap: anywhere; }
     lastSig = sig(now);
   }
   window.addEventListener("hashchange", function () { sluitDrawer(); render(); window.scrollTo(0, 0); });
+  $("logo").addEventListener("click", function () { sluitDrawer(); window.scrollTo(0, 0); });
   setInterval(function () {
     var now = Date.now();
     if (sig(now) !== lastSig) { render(); checkPopup(); return; }
